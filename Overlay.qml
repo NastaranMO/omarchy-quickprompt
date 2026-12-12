@@ -36,10 +36,10 @@ Item {
   property int contentMargin: Style.spacing.panelPadding
 
   // Compact Raycast command-bar footprint (740x480) for picker/input, expanding
-  // smoothly to 760x560 when streaming answers or editing prompts.
+  // to 760x620 for results and 760x560 for the prompt editor.
   readonly property bool expandedMode: activeView === "result" || activeView === "studio"
   property int cardWidth: Math.min(Style.space(expandedMode ? 760 : 740), panel.width - Style.gapsOut * 2)
-  property int cardHeight: Math.min(Style.space(expandedMode ? 560 : 480), panel.height - Style.gapsOut * 2)
+  property int cardHeight: Math.min(Style.space(activeView === "result" ? 620 : (expandedMode ? 560 : 480)), panel.height - Style.gapsOut * 2)
 
   readonly property var resolvedService: service
     || (shell && typeof shell.serviceFor === "function" ? shell.serviceFor("io.github.devmarkpro.quickprompt") : null)

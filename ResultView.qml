@@ -557,7 +557,7 @@ Item {
             foreground: root.foreground
             border: root.border
             accent: root.selectedText
-            fontFamily: root.fontFamily
+            fontFamily: "Noto Sans"
             innerRadius: root.innerRadius
           }
 

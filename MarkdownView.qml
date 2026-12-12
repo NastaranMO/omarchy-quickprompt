@@ -18,7 +18,7 @@ Column {
 
   readonly property var blocks: Markdown.parseBlocks(sourceText)
 
-  spacing: Style.spacing.md
+  spacing: Style.space(10)
 
   Repeater {
     model: root.blocks
@@ -60,13 +60,14 @@ Column {
     SafeMarkdownText {
       property var block: ({ text: "" })
       width: parent ? parent.width : 0
+      readonly property bool section: /^\*\*[^*\n]+\*\*$/.test(block.text || "")
       rawText: block.text || ""
       color: root.foreground
       codeColor: root.accent
       accentColor: root.accent
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.subtitle
-      lineHeight: 1.45
+      font.family: /[آ-ی]/.test(rawText) ? "Noto Sans Arabic UI" : root.fontFamily
+      font.pixelSize: section ? Style.font.heading : Style.font.subtitle + Style.space(1)
+      lineHeight: 1.12
     }
   }
 
@@ -83,7 +84,7 @@ Column {
       font.bold: true
       font.pixelSize: block.level === 1
         ? Style.font.heading
-        : (block.level === 2 ? Style.font.title : Style.font.subtitle)
+        : (block.level === 2 ? Style.font.title : Style.font.heading)
       topPadding: block.level <= 2 ? Style.spacing.sm : Style.spacing.xs
       lineHeight: 1.3
     }
@@ -159,7 +160,7 @@ Column {
         accentColor: root.accent
         font.family: root.fontFamily
         font.pixelSize: Style.font.subtitle
-        lineHeight: 1.42
+        lineHeight: 1.12
       }
     }
   }
@@ -183,7 +184,9 @@ Column {
           readonly property real markerWidth: listCol.block.ordered ? Style.space(22) : Style.space(14)
 
           width: listCol.width
-          height: itemBody.implicitHeight
+          // Give a Persian definition its own right-to-left line after an English label.
+          readonly property var bilingual: /^([^\n]*[A-Za-z][^\n]*?):\s+([آ-ی].*)$/.exec(modelData.text || "")
+          height: itemBody.implicitHeight + (bilingual ? definition.implicitHeight : 0)
 
           PlainText {
             x: itemRow.indentPx
@@ -192,20 +195,34 @@ Column {
             color: Util.alpha(root.foreground, 0.65)
             font.family: root.fontFamily
             font.pixelSize: Style.font.subtitle
-            lineHeight: 1.45
+            lineHeight: 1.12
           }
 
           SafeMarkdownText {
             id: itemBody
             x: itemRow.indentPx + itemRow.markerWidth + Style.space(4)
             width: Math.max(Style.space(40), itemRow.width - x)
-            rawText: itemRow.modelData.text || ""
+            rawText: itemRow.bilingual ? itemRow.bilingual[1] : itemRow.modelData.text || ""
             color: root.foreground
             codeColor: root.accent
             accentColor: root.accent
             font.family: root.fontFamily
-            font.pixelSize: Style.font.subtitle
-            lineHeight: 1.45
+            font.pixelSize: Style.font.subtitle + (itemRow.modelData.indent ? 0 : Style.space(1))
+            lineHeight: 1.12
+          }
+
+          SafeMarkdownText {
+            id: definition
+            visible: !!itemRow.bilingual
+            x: itemBody.x
+            y: itemBody.implicitHeight
+            width: itemBody.width
+            rawText: itemRow.bilingual ? itemRow.bilingual[2] : ""
+            horizontalAlignment: Text.AlignRight
+            color: root.foreground
+            font.family: "Noto Sans Arabic UI"
+            font.pixelSize: Style.font.subtitle + Style.space(1)
+            lineHeight: 1.12
           }
         }
       }
