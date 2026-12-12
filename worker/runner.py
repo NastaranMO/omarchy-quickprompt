@@ -24,6 +24,8 @@ MODELS_CACHE_PATH = CACHE_DIR / "models.json"
 WORKDIR_PATH = CACHE_DIR / "workdir"
 
 IDLE_TIMEOUT_SEC = 20 * 60
+DEDICATED_PROMPTS = {"natural-london-english", "explain-english-farsi"}
+SESSION_TURNS = 8
 MAX_RESULT_CHARS = 250_000
 MAX_ERROR_CHARS = 2_000
 
@@ -305,6 +307,8 @@ class AcpEngine:
         self.available_models: list[dict[str, str]] = []
         self._cancel_event = threading.Event()
         self._stderr_lines: list[str] = []
+        # Prompt id -> (instructions and model, ACP session id, selections served).
+        self.sessions: dict[str, tuple[tuple[str, str, str], str, int]] = {}
 
     def _command(self) -> list[str]:
         if self.agent_id == "agy":
@@ -382,6 +386,7 @@ class AcpEngine:
             self.last_used = time.monotonic()
             return
         ensure_dirs()
+        self.sessions.clear()
         self._stderr_lines = []
         self.active_session_id = None
         proc = subprocess.Popen(
@@ -409,6 +414,7 @@ class AcpEngine:
     def stop(self) -> None:
         proc = self.proc
         self.proc = None
+        self.sessions.clear()
         self.active_session_id = None
         if proc and proc.poll() is None:
             try:
@@ -439,10 +445,34 @@ class AcpEngine:
         model: str,
         reuse_session: bool,
         on_chunk,
+        prompt_id: str = "",
+        template: str = "",
+        system: str = "",
+        selection: str = "",
     ) -> tuple[str, str, bool]:
         with self.lock:
             self._cancel_event.clear()
             self.ensure_started()
+
+            # Remove before sending so cancelled or failed turns cannot be reused.
+            dedicated = self.agent_id == "agy" and prompt_id in DEDICATED_PROMPTS and not reuse_session
+            signature = (model, template, system)
+            count = 0
+            if reuse_session:
+                # A refinement may change the instructions for later turns.
+                self.sessions = {k: v for k, v in self.sessions.items() if v[1] != self.active_session_id}
+            elif dedicated:
+                saved = self.sessions.pop(prompt_id, None)
+                dedicated = bool(selection.strip()) and template.count("{selection}") == 1
+                if dedicated:
+                    rendered = re.sub(r"\n{3,}", "\n\n", template.replace("{selection}", selection)).strip()
+                    dedicated = compose_prompt(rendered, system) == prompt_text
+                if dedicated and saved and saved[0] == signature and saved[2] < SESSION_TURNS:
+                    _, self.active_session_id, count = saved
+                    self.active_model = model
+                    reuse_session = True
+                    prompt_text = ("New independent selection. Apply the original instructions only to this text:\n"
+                                   + selection)
 
             if not reuse_session or not self.active_session_id:
                 new_id = self._next_id()
@@ -503,20 +533,22 @@ class AcpEngine:
                 total_len += len(piece)
                 on_chunk(piece)
 
-            prompt_id = self._next_id()
+            request_id = self._next_id()
             self._send({
                 "jsonrpc": "2.0",
-                "id": prompt_id,
+                "id": request_id,
                 "method": "session/prompt",
                 "params": {
                     "sessionId": sid,
                     "prompt": [{"type": "text", "text": prompt_text}],
                 },
             })
-            result = self._wait_response(prompt_id, on_update=handle_update)
+            result = self._wait_response(request_id, on_update=handle_update)
             self.last_used = time.monotonic()
             stop_reason = str(result.get("stopReason") or "")
             cancelled = self._cancel_event.is_set() or stop_reason == "cancelled"
+            if dedicated and not cancelled and chunks and stop_reason == "end_turn":
+                self.sessions[prompt_id] = (signature, sid, count + 1)
             return "".join(chunks), self.active_model, cancelled
 
 
@@ -842,6 +874,9 @@ class PromptWorker:
         system: str,
         is_refine: bool,
         refine_instruction: str,
+        prompt_id: str = "",
+        template: str = "",
+        selection: str = "",
     ) -> None:
         t0 = time.monotonic()
         with self.run_lock:
@@ -876,6 +911,10 @@ class PromptWorker:
                             model=model,
                             reuse_session=is_refine,
                             on_chunk=send_chunk,
+                            prompt_id=prompt_id,
+                            template=template,
+                            system=system,
+                            selection=selection,
                         )
                     except Exception:
                         if is_refine:
@@ -943,7 +982,9 @@ class PromptWorker:
         system = str(msg.get("system") or "")
         threading.Thread(
             target=self._execute_run,
-            args=(run_id, agent_id, model, prompt, system, False, ""),
+            args=(run_id, agent_id, model, prompt, system, False, "",
+                  str(msg.get("promptId") or ""), str(msg.get("template") or ""),
+                  str(msg.get("selection") or "")),
             daemon=True,
         ).start()
 

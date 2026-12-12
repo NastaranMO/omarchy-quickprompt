@@ -292,5 +292,51 @@ class MarkdownJsTests(unittest.TestCase):
         )
 
 
+class DedicatedSessionTests(unittest.TestCase):
+    def setUp(self):
+        runner = load_runner_module()
+        self.engine = runner.AcpEngine("agy")
+        self.engine.ensure_started = lambda: None
+        self.engine._send = lambda msg: setattr(self, "msg", msg)
+        self.engine._wait_response = self.response
+        self.reason = "end_turn"
+
+    def response(self, request_id, on_update=None):
+        if on_update is None:
+            return {"sessionId": str(request_id), "models": {"currentModelId": "neon"}}
+        on_update({"update": {"sessionUpdate": "agent_message_chunk",
+                               "content": {"type": "text", "text": "answer"}}})
+        return {"stopReason": self.reason}
+
+    def run_selection(self, key="natural-london-english", prefix="Rewrite "):
+        self.engine.run_turn(prefix + "example", "neon", False, lambda _: None,
+                             key, prefix + "{selection}", "", "example")
+        return self.msg["params"]["sessionId"]
+
+    def test_isolation_and_instruction_changes(self):
+        english = self.run_selection()
+        farsi = self.run_selection("explain-english-farsi")
+        self.assertNotEqual(english, farsi)
+        self.assertEqual(self.run_selection(), english)
+        self.assertNotIn("Rewrite", self.msg["params"]["prompt"][0]["text"])
+        self.assertNotEqual(self.run_selection(prefix="Edit "), english)
+        self.assertNotEqual(self.run_selection("other"), self.run_selection("other"))
+
+    def test_rotation_cancellation_and_refinement(self):
+        first = self.run_selection()
+        for _ in range(7):
+            self.assertEqual(self.run_selection(), first)
+        second = self.run_selection()
+        self.assertNotEqual(second, first)
+        self.reason = "cancelled"
+        self.run_selection()
+        self.reason = "end_turn"
+        third = self.run_selection()
+        self.assertNotEqual(third, second)
+        self.engine.run_turn("shorter", "neon", True, lambda _: None)
+        self.assertEqual(self.msg["params"]["sessionId"], third)
+        self.assertNotEqual(self.run_selection(), third)
+
+
 if __name__ == "__main__":
     unittest.main()

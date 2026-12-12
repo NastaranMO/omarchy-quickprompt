@@ -249,6 +249,9 @@ QtObject {
       runId: runId,
       agent: agentId,
       model: modelId,
+      promptId: String(promptObj.id || ""),
+      template: String(promptObj.template || ""),
+      selection: activeOriginalText,
       prompt: activeRenderedPrompt,
       system: systemText
     })
