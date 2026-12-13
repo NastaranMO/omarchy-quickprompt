@@ -42,6 +42,17 @@ Item {
     return Commons.I18n.formatNumber(ms / 1000, 1) + "s"
   }
 
+  readonly property real scrollY: Math.max(0, resultFlick.contentY)
+
+  function restoreResult() {
+    focusActiveControl()
+    Qt.callLater(function() {
+      if (!root.visible || !root.service) return
+      var limit = Math.max(0, resultFlick.contentHeight - resultFlick.height)
+      resultFlick.contentY = Math.min(root.service.resultScrollY, limit)
+    })
+  }
+
   function prepare() {
     originalExpanded = false
     userScrolledUp = false
@@ -521,9 +532,17 @@ Item {
         anchors.topMargin: Style.space(16)
         anchors.bottomMargin: Style.space(12)
         clip: true
+        interactive: false
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
         contentHeight: canvasContent.implicitHeight
+
+        Keys.onPressed: function(event) {
+          if (event.key === Qt.Key_Escape) {
+            root.handleEscape()
+            event.accepted = true
+          }
+        }
 
         WheelHandler {
           acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -557,7 +576,7 @@ Item {
             foreground: root.foreground
             border: root.border
             accent: root.selectedText
-            fontFamily: root.fontFamily
+            fontFamily: "Noto Sans"
             innerRadius: root.innerRadius
           }
 

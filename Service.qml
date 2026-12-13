@@ -53,6 +53,9 @@ QtObject {
 
   // Active / last prompt execution state
   property bool running: false
+  // The shell can unload the overlay whenever another app takes focus.
+  property bool resumeResult: false
+  property real resultScrollY: 0
   property string activeRunId: ""
   property var activePrompt: null
   property string activeAgent: ""
@@ -227,6 +230,8 @@ QtObject {
       ? String(promptObj.system).trim()
       : defaultSystem
 
+    resumeResult = true
+    resultScrollY = 0
     activeRunId = runId
     activePrompt = promptObj
     activeAgent = agentId
@@ -249,6 +254,9 @@ QtObject {
       runId: runId,
       agent: agentId,
       model: modelId,
+      promptId: String(promptObj.id || ""),
+      template: String(promptObj.template || ""),
+      selection: activeOriginalText,
       prompt: activeRenderedPrompt,
       system: systemText
     })
@@ -263,6 +271,8 @@ QtObject {
     var text = String(instruction || "").trim()
     if (!text || running) return
     var runId = nextRunId()
+    resumeResult = true
+    resultScrollY = 0
     activeRunId = runId
     streamingText = ""
     runError = ""

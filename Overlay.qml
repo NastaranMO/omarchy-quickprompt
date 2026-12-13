@@ -18,6 +18,7 @@ Item {
   property bool opened: false
   // Active subview: "picker", "input", "result", "studio"
   property string activeView: "picker"
+  property bool resumedResult: false
   property string pendingDirectPromptId: ""
   property var deleteTarget: null
   property bool deleteConfirmOpen: false
@@ -36,10 +37,10 @@ Item {
   property int contentMargin: Style.spacing.panelPadding
 
   // Compact Raycast command-bar footprint (740x480) for picker/input, expanding
-  // smoothly to 760x560 when streaming answers or editing prompts.
+  // to 760x620 for results and 760x560 for the prompt editor.
   readonly property bool expandedMode: activeView === "result" || activeView === "studio"
   property int cardWidth: Math.min(Style.space(expandedMode ? 760 : 740), panel.width - Style.gapsOut * 2)
-  property int cardHeight: Math.min(Style.space(expandedMode ? 560 : 480), panel.height - Style.gapsOut * 2)
+  property int cardHeight: Math.min(Style.space(activeView === "result" ? 620 : (expandedMode ? 560 : 480)), panel.height - Style.gapsOut * 2)
 
   readonly property var resolvedService: service
     || (shell && typeof shell.serviceFor === "function" ? shell.serviceFor("io.github.devmarkpro.quickprompt") : null)
@@ -58,11 +59,13 @@ Item {
     root.deleteTarget = null
     root.pendingDirectPromptId = payload.promptId ? String(payload.promptId) : ""
 
-    // Re-open directly to Result view if a run is currently streaming and no direct prompt was requested.
-    if (!root.pendingDirectPromptId && resolvedService && resolvedService.running) {
+    // Normal opens resume the answer without changing its original paste target.
+    root.resumedResult = false
+    if (!root.pendingDirectPromptId && resolvedService && resolvedService.resumeResult) {
+      root.resumedResult = true
       root.activeView = "result"
       root.opened = true
-      resultView.focusActiveControl()
+      resultView.restoreResult()
       return
     }
 
@@ -102,6 +105,8 @@ Item {
   }
 
   function close() {
+    if (root.opened && root.activeView === "result" && resolvedService)
+      resolvedService.resultScrollY = resultView.scrollY
     root.deleteConfirmOpen = false
     root.deleteTarget = null
     root.opened = false
@@ -143,6 +148,7 @@ Item {
       clipboard: resolvedService.capturedClipboard
     })
     var rendered = PromptModel.renderTemplate(promptObj.template, map)
+    root.resumedResult = false
     root.activeView = "result"
     resolvedService.runPrompt(promptObj, rendered, selectionText, sourceUsed)
     resultView.prepare()
@@ -349,8 +355,14 @@ Item {
           selectedText: root.selectedText
           fontFamily: root.fontFamily
           onBackRequested: {
+            if (root.resolvedService) root.resolvedService.resumeResult = false
             root.activeView = "picker"
-            pickerView.focusFilter()
+            if (root.resumedResult && root.resolvedService) {
+              root.resumedResult = false
+              root.resolvedService.captureContext()
+            } else {
+              pickerView.focusFilter()
+            }
           }
           onCloseRequested: root.dismiss()
 
