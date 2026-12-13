@@ -118,14 +118,18 @@ Column {
           font.bold: true
         }
 
-        PlainText {
+        TextEdit {
           width: parent.width
+          readOnly: true
+          selectByMouse: true
+          textFormat: TextEdit.PlainText
           text: codeBox.block ? String(codeBox.block.text || "") : ""
           color: root.foreground
+          selectionColor: Commons.Color.menu.selectedBackground
+          selectedTextColor: Commons.Color.menu.selectedText
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
-          wrapMode: Text.WrapAnywhere
-          lineHeight: 1.38
+          wrapMode: TextEdit.WrapAnywhere
         }
       }
     }

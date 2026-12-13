@@ -308,7 +308,7 @@ class PromptModelJsTests(unittest.TestCase):
             self.assertNotRegex(text, r"\bText\s*\{", f"Raw Text element found in {qml.name}; use PlainText")
 
         safe_md = (PLUGIN_DIR / "SafeMarkdownText.qml").read_text(encoding="utf-8")
-        self.assertIn("textFormat: Text.StyledText", safe_md)
+        self.assertIn("textFormat: TextEdit.RichText", safe_md)
         self.assertIn("Markdown.renderInlineHtml(", safe_md)
 
     def test_shortcut_normalization_and_display(self) -> None:
