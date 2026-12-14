@@ -241,6 +241,138 @@ function parseBlocks(markdownText) {
   return blocks
 }
 
+// Coalesce contiguous prose blocks (headings, paragraphs, lists) into a single
+// continuous flow so users can drag-select smoothly across them, while keeping
+// card blocks (code, blockquote, table, hr) as distinct styled elements.
+function groupBlocksForRender(blocks) {
+  var src = blocks || []
+  var out = []
+  var prose = []
+
+  function flushProse() {
+    if (prose.length > 0) {
+      out.push({ type: "prose", blocks: prose })
+      prose = []
+    }
+  }
+
+  for (var i = 0; i < src.length; i++) {
+    var b = src[i]
+    if (!b) continue
+    var kind = String(b.type || "paragraph")
+    if (kind === "heading" || kind === "paragraph" || kind === "list") {
+      prose.push(b)
+    } else {
+      flushProse()
+      out.push(b)
+    }
+  }
+  flushProse()
+  return out
+}
+
+function safePx(val, fallback) {
+  var n = Math.round(Number(val))
+  if (!isFinite(n) || n < 6 || n > 96) return fallback
+  return n
+}
+
+// Render a sequence of prose blocks (heading, paragraph, list) into sanitized
+// Qt RichText HTML. Every user/model string passes through renderInlineHtml()
+// or escapeHtml() so untrusted HTML/images can never be interpreted.
+function renderProseBlocksHtml(proseBlocks, opts) {
+  var list = proseBlocks || []
+  if (list.length === 0) return ""
+
+  var o = opts || ({})
+  var codeColor = o.codeColor || ""
+  var accentColor = o.accentColor || ""
+  var monoFamily = o.monoFamily || ""
+  var mutedHex = safeColorAttr(o.mutedColor)
+  var bodyPx = safePx(o.bodySize, 15)
+  var subBodyPx = safePx(o.subBodySize, bodyPx)
+  var h1Px = safePx(o.h1Size, 20)
+  var h2Px = safePx(o.h2Size, 17)
+  var h3Px = safePx(o.h3Size, 15)
+  var linePct = Math.round(Math.max(100, Math.min(250, Number(o.lineHeight) || 145)))
+
+  var parts = []
+  for (var i = 0; i < list.length; i++) {
+    var b = list[i]
+    if (!b) continue
+    var isLast = (i === list.length - 1)
+    var kind = String(b.type || "paragraph")
+
+    if (kind === "heading") {
+      var lvl = Number(b.level) || 2
+      var hPx = lvl === 1 ? h1Px : (lvl === 2 ? h2Px : h3Px)
+      var topM = (i === 0) ? 0 : (lvl <= 2 ? 12 : 8)
+      var botM = isLast ? 0 : 8
+      var hHtml = renderInlineHtml(b.text || "", codeColor, accentColor, monoFamily)
+      parts.push(
+        '<p style="margin-top:' + topM + "px; margin-bottom:" + botM
+        + "px; line-height:130%; font-size:" + hPx + 'px; font-weight:700;">'
+        + hHtml + "</p>"
+      )
+    } else if (kind === "list") {
+      var items = b.items || []
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j]
+        if (!it) continue
+        var lastItem = (j === items.length - 1)
+        var itemBot = lastItem ? (isLast ? 0 : 10) : 4
+        var indent = Math.max(0, Math.min(2, Number(it.indent) || 0))
+        var indentPx = indent * 16
+        var itemPx = indent ? subBodyPx : bodyPx
+        var marker = escapeHtml(String(it.marker || "•"))
+        var markerHtml = mutedHex
+          ? '<font color="' + mutedHex + '">' + marker + "</font>&nbsp;&nbsp;"
+          : (marker + "&nbsp;&nbsp;")
+        var itemRaw = String(it.text || "")
+        // Give a Persian definition its own right-aligned line after an English label.
+        var bilingual = /^([^\n]*[A-Za-z][^\n]*?):\s+([آ-ی].*)$/.exec(itemRaw)
+        if (bilingual) {
+          var labelHtml = renderInlineHtml(bilingual[1], codeColor, accentColor, monoFamily)
+          var defHtml = renderInlineHtml(bilingual[2], codeColor, accentColor, monoFamily)
+          parts.push(
+            '<p style="margin-top:0px; margin-bottom:0px; margin-left:' + indentPx
+            + "px; line-height:" + linePct + "%; font-size:" + itemPx + 'px;">'
+            + markerHtml + labelHtml + "</p>"
+          )
+          parts.push(
+            '<p align="right" style="margin-top:0px; margin-bottom:' + itemBot
+            + "px; margin-left:" + indentPx + "px; line-height:" + linePct
+            + "%; font-size:" + bodyPx + "px; font-family:'Noto Sans Arabic UI';\">"
+            + defHtml + "</p>"
+          )
+        } else {
+          var itHtml = renderInlineHtml(itemRaw, codeColor, accentColor, monoFamily)
+          var itemFont = /[آ-ی]/.test(itemRaw) ? " font-family:'Noto Sans Arabic UI';" : ""
+          parts.push(
+            '<p style="margin-top:0px; margin-bottom:' + itemBot
+            + "px; margin-left:" + indentPx + "px; line-height:" + linePct
+            + "%; font-size:" + itemPx + 'px;' + itemFont + '">'
+            + markerHtml + itHtml + "</p>"
+          )
+        }
+      }
+    } else {
+      var pBot = isLast ? 0 : 10
+      var paraRaw = String(b.text || "")
+      var section = /^\*\*[^*\n]+\*\*$/.test(paraRaw)
+      var paraPx = section ? h1Px : bodyPx
+      var paraFont = /[آ-ی]/.test(paraRaw) ? " font-family:'Noto Sans Arabic UI';" : ""
+      var pHtml = renderInlineHtml(paraRaw, codeColor, accentColor, monoFamily)
+      parts.push(
+        '<p style="margin-top:0px; margin-bottom:' + pBot
+        + "px; line-height:" + linePct + "%; font-size:" + paraPx + 'px;' + paraFont + '">'
+        + pHtml + "</p>"
+      )
+    }
+  }
+  return parts.join("")
+}
+
 function stripInlineMarkdown(line) {
   var out = String(line || "")
   // Preserve inline code content without backticks
